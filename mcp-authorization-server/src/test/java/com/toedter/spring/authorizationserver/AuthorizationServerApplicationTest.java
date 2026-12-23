@@ -13,6 +13,7 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 
@@ -33,6 +34,7 @@ class AuthorizationServerApplicationTest {
   void narrowsScopeToPrincipalAuthoritiesForAuthorizationCodeGrant() {
     JwtEncodingContext context =
         buildContext(
+            "mcp-chatbot-client",
             AuthorizationGrantType.AUTHORIZATION_CODE,
             Set.of("openid", "profile", "mcp.tools", "mcp.tools.movies", "mcp.tools.weather"),
             "SCOPE_mcp.tools",
@@ -52,6 +54,7 @@ class AuthorizationServerApplicationTest {
   void narrowsScopeToPrincipalAuthoritiesForTokenExchangeGrant() {
     JwtEncodingContext context =
         buildContext(
+            "mcp-client-client",
             AuthorizationGrantType.TOKEN_EXCHANGE,
             Set.of("mcp.tools", "mcp.tools.movies", "mcp.tools.weather"),
             "SCOPE_mcp.tools",
@@ -71,6 +74,7 @@ class AuthorizationServerApplicationTest {
     // on service tokens (mcp-client, mcp-server) would be stripped.
     JwtEncodingContext context =
         buildContext(
+            "mcp-client-client",
             AuthorizationGrantType.CLIENT_CREDENTIALS,
             Set.of("mcp.tools", "mcp.tools.movies", "mcp.tools.weather", "mcp.tools.diagnostics"));
 
@@ -83,8 +87,27 @@ class AuthorizationServerApplicationTest {
             "mcp.tools", "mcp.tools.movies", "mcp.tools.weather", "mcp.tools.diagnostics");
   }
 
+  @Test
+  void issuesChatbotUserTokensOnlyForMcpClient() {
+    JwtEncodingContext context =
+        buildContext(
+            "mcp-chatbot-client",
+            AuthorizationGrantType.AUTHORIZATION_CODE,
+            Set.of("openid", "mcp.tools"),
+            "SCOPE_mcp.tools");
+
+    tokenCustomizer.customize(context);
+
+    // The user's token must be rejected by mcp-server (audience mcp-server),
+    // forcing mcp-client to exchange it instead of passing it through.
+    assertThat(context.getClaims().build().getAudience()).containsExactly("mcp-client");
+  }
+
   private static JwtEncodingContext buildContext(
-      AuthorizationGrantType grantType, Set<String> authorizedScopes, String... authorities) {
+      String clientId,
+      AuthorizationGrantType grantType,
+      Set<String> authorizedScopes,
+      String... authorities) {
     JwsHeader.Builder jwsHeaderBuilder = JwsHeader.with(SignatureAlgorithm.RS256);
     JwtClaimsSet.Builder claimsBuilder =
         JwtClaimsSet.builder()
@@ -97,7 +120,15 @@ class AuthorizationServerApplicationTest {
     UsernamePasswordAuthenticationToken principal =
         new UsernamePasswordAuthenticationToken("test-user", "n/a", grantedAuthorities);
 
+    RegisteredClient registeredClient =
+        RegisteredClient.withId(clientId)
+            .clientId(clientId)
+            .authorizationGrantType(grantType)
+            .redirectUri("http://localhost:4200")
+            .build();
+
     return JwtEncodingContext.with(jwsHeaderBuilder, claimsBuilder)
+        .registeredClient(registeredClient)
         .principal(principal)
         .authorizedScopes(authorizedScopes)
         .tokenType(OAuth2TokenType.ACCESS_TOKEN)

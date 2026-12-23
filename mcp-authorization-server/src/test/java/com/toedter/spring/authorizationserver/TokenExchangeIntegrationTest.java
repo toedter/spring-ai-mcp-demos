@@ -79,6 +79,8 @@ class TokenExchangeIntegrationTest {
     assertThat(claims.get("sub").asString()).isEqualTo("john@doe.com");
     assertThat(claims.has("act")).isTrue();
     assertThat(claims.get("act").get("sub").asString()).isEqualTo("mcp-client-client");
+    // The delegated token is only valid for the next hop: mcp-server.
+    assertThat(audiences(claims)).containsExactly("mcp-server");
   }
 
   @Test
@@ -126,6 +128,8 @@ class TokenExchangeIntegrationTest {
     assertThat(act.get("sub").asString()).isEqualTo("mcp-server-client");
     assertThat(act.has("act")).isTrue();
     assertThat(act.get("act").get("sub").asString()).isEqualTo("mcp-client-client");
+    // mcp-server's exchanged token targets its downstream API, not mcp-server itself.
+    assertThat(audiences(claims)).containsExactly("mcp-downstream-api");
   }
 
   private void saveUserAuthorization(String username, String tokenValue) {
@@ -219,6 +223,20 @@ class TokenExchangeIntegrationTest {
             .body(Map.class);
     assertThat(response).isNotNull();
     return (String) response.get("access_token");
+  }
+
+  /** {@code aud} may be serialized as a single string or as an array. */
+  private static List<String> audiences(JsonNode claims) {
+    JsonNode aud = claims.get("aud");
+    if (aud == null) {
+      return List.of();
+    }
+    if (aud.isArray()) {
+      List<String> result = new java.util.ArrayList<>();
+      aud.forEach(node -> result.add(node.asString()));
+      return result;
+    }
+    return List.of(aud.asString());
   }
 
   private JsonNode decodeJwtClaims(String jwt) {

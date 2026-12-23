@@ -86,13 +86,39 @@ public class AuthorizationServerApplication {
           AuthorizationGrantType.REFRESH_TOKEN,
           AuthorizationGrantType.TOKEN_EXCHANGE);
 
+  /**
+   * Audience ({@code aud}) of the access tokens issued to each client: the next hop that client
+   * calls. Each resource server only accepts its own audience, so a token can never be replayed to
+   * a different hop (no token passthrough):
+   *
+   * <ul>
+   *   <li>chatbot → {@code mcp-client}
+   *   <li>mcp-client (service token and token exchange) → {@code mcp-server}
+   *   <li>MCP Inspector (talks to mcp-server directly) → {@code mcp-server}
+   *   <li>mcp-server (token exchange) → {@code mcp-downstream-api}, i.e. whatever business API a
+   *       tool calls next
+   * </ul>
+   *
+   * Clients not listed here keep Spring Authorization Server's default audience (their client id).
+   */
+  static final Map<String, String> ACCESS_TOKEN_AUDIENCES =
+      Map.of(
+          "mcp-chatbot-client", "mcp-client",
+          "mcp-client-client", "mcp-server",
+          "mcp-inspector-client", "mcp-server",
+          "mcp-server-client", "mcp-downstream-api");
+
   @Bean
   public OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer() {
     return context -> {
-      // Only the resource-server access token should carry the MCP audience.
-      // The ID token must keep the client-id audience so the SPA can validate it.
+      // Only access tokens get the per-hop resource audience. The ID token
+      // must keep the client-id audience so the SPA can validate it.
       if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-        context.getClaims().audience(Collections.singletonList("mcp-audience"));
+        String audience =
+            ACCESS_TOKEN_AUDIENCES.get(context.getRegisteredClient().getClientId());
+        if (audience != null) {
+          context.getClaims().audience(Collections.singletonList(audience));
+        }
         narrowMcpToolsScopeToPrincipalAuthorities(context);
 
         // RFC 8693 Token Exchange (delegation use case): stamp the

@@ -29,7 +29,8 @@ spring:
         jwt:
           jwk-set-uri: http://localhost:9001/oauth2/jwks
           issuer-uri: http://localhost:9001
-          audiences: mcp-audience
+          # Only accept tokens issued for mcp-server (no token passthrough).
+          audiences: mcp-server
 
 ### for STDIO
 ---
