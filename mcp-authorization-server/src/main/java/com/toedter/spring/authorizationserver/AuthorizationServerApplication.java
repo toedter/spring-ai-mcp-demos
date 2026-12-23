@@ -114,8 +114,7 @@ public class AuthorizationServerApplication {
       // Only access tokens get the per-hop resource audience. The ID token
       // must keep the client-id audience so the SPA can validate it.
       if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-        String audience =
-            ACCESS_TOKEN_AUDIENCES.get(context.getRegisteredClient().getClientId());
+        String audience = ACCESS_TOKEN_AUDIENCES.get(context.getRegisteredClient().getClientId());
         if (audience != null) {
           context.getClaims().audience(Collections.singletonList(audience));
         }
